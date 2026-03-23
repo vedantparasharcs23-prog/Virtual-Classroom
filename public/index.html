@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Virtual Classroom FINAL PRO</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{font-family:Arial;margin:0;background:#f4f4f4;transition:0.3s;}
+.dark{background:#121212;color:white;}
+header{background:linear-gradient(45deg,#4CAF50,#2ecc71);color:white;padding:15px;text-align:center;font-size:22px;}
+.container{padding:20px;}
+.card{background:white;padding:20px;margin:15px 0;border-radius:15px;box-shadow:0 4px 20px rgba(0,0,0,0.1);}
+.dark .card{background:#1e1e1e;}
+button{padding:8px 15px;background:#4CAF50;color:white;border:none;border-radius:5px;cursor:pointer;margin-top:5px;}
+input,select{padding:8px;margin:5px 0;width:100%;border-radius:5px;border:1px solid #ccc;}
+.chat-box{height:200px;overflow:auto;border:1px solid #ccc;padding:10px;border-radius:10px;background:#fafafa;}
+.dark .chat-box{background:#2c2c2c;}
+video{width:100%;border-radius:10px;margin-top:10px;}
+img{width:100%;border-radius:10px;margin-top:10px;}
+.hidden{display:none;}
+.theme-btn{position:fixed;top:10px;right:10px;}
+</style>
+</head>
+
+<body>
+
+<header>🎓 Virtual Classroom FINAL PRO</header>
+<button class="theme-btn" onclick="toggleTheme()">🌙</button>
+
+<div class="container">
+
+<!-- LOGIN -->
+<div id="loginSection" class="card">
+<h3>Login</h3>
+<input type="text" id="username" placeholder="Enter Name">
+<select id="role">
+<option value="student">Student</option>
+<option value="teacher">Teacher</option>
+<option value="admin">Admin</option>
+</select>
+<button onclick="login()">Login</button>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard" class="hidden">
+
+<h3 id="welcome"></h3>
+<button onclick="logout()">Logout</button>
+
+<!-- STUDENT -->
+<div id="studentPanel" class="hidden card">
+<h3>📊 Attendance</h3>
+<button onclick="markAttendance()">Mark Present</button>
+<p>Attendance: <span id="percentage">0</span>%</p>
+
+<h3>📤 Upload Assignment</h3>
+<input type="file" id="file">
+<button onclick="upload()">Upload</button>
+</div>
+
+<!-- TEACHER -->
+<div id="teacherPanel" class="hidden card">
+<h3>📋 Attendance</h3>
+<div id="attendanceList"></div>
+
+<h3>📥 Assignments</h3>
+<div id="assignmentList"></div>
+</div>
+
+<!-- ADMIN -->
+<div id="adminPanel" class="hidden card">
+<h3>👨‍💻 Users</h3>
+<div id="userList"></div>
+</div>
+
+<!-- CAMERA + RECORD -->
+<div class="card">
+<h3>📷 Camera + Recording</h3>
+
+<video id="video" autoplay playsinline muted></video>
+
+<button onclick="startCamera()">▶️ Start</button>
+<button onclick="stopCamera()">⏹ Stop</button>
+<button onclick="capturePhoto()">📸 Capture</button>
+
+<br><br>
+
+<button onclick="startRecording()">🎥 Record</button>
+<button onclick="stopRecording()">⏹ Stop Record</button>
+
+<a id="downloadLink" style="display:none;"></a>
+
+<canvas id="canvas" style="display:none;"></canvas>
+<img id="photo">
+</div>
+
+<!-- CHAT -->
+<div class="card">
+<h3>💬 Chat</h3>
+<div class="chat-box" id="chatBox"></div>
+<input type="text" id="msg">
+<button onclick="sendMsg()">Send</button>
+</div>
+
+<!-- LIVE CLASS -->
+<div class="card">
+<h3>🎥 Join Class</h3>
+<input type="text" id="room" placeholder="Room name">
+<button onclick="joinRoom()">Join</button>
+</div>
+
+</div>
+</div>
+
+<script>
+let user="", role="", stream, mediaRecorder, chunks=[];
+
+// THEME
+function toggleTheme(){document.body.classList.toggle("dark");}
+
+// LOGIN
+function login(){
+user=username.value;
+role=document.getElementById("role").value;
+if(!user) return alert("Enter name");
+
+localStorage.setItem("user",user);
+localStorage.setItem("role",role);
+
+let users=JSON.parse(localStorage.getItem("users"))||[];
+if(!users.includes(user)){
+users.push(user);
+localStorage.setItem("users",JSON.stringify(users));
+}
+
+show();
+}
+
+function logout(){localStorage.clear();location.reload();}
+
+// DASHBOARD
+function show(){
+loginSection.classList.add("hidden");
+dashboard.classList.remove("hidden");
+
+user=localStorage.getItem("user");
+role=localStorage.getItem("role");
+
+welcome.innerText="Welcome "+user+" ("+role+")";
+
+// 🔥 AUTO CAMERA START
+startCamera();
+
+if(role==="student"){
+studentPanel.classList.remove("hidden");
+calc();
+}
+if(role==="teacher"){
+teacherPanel.classList.remove("hidden");
+loadAtt(); loadAssign();
+}
+if(role==="admin"){
+adminPanel.classList.remove("hidden");
+loadUsers();
+}
+
+loadChat();
+}
+
+// ATTENDANCE
+function markAttendance(){
+let d=new Date().toDateString();
+let a=JSON.parse(localStorage.getItem("att"))||[];
+
+if(a.find(x=>x.user===user && x.date===d)) return alert("Already marked");
+
+a.push({user:user,date:d});
+localStorage.setItem("att",JSON.stringify(a));
+calc();
+}
+
+function calc(){
+let a=JSON.parse(localStorage.getItem("att"))||[];
+let total=[...new Set(a.map(x=>x.date))].length;
+let u=a.filter(x=>x.user===user).length;
+percentage.innerText= total?Math.round(u/total*100):0;
+}
+
+function loadAtt(){
+let a=JSON.parse(localStorage.getItem("att"))||[];
+attendanceList.innerHTML=a.map(x=>x.user+" - "+x.date).join("<br>");
+}
+
+// ASSIGNMENT
+function upload(){
+let f=document.getElementById("file").files[0];
+if(!f) return alert("Select file");
+
+let arr=JSON.parse(localStorage.getItem("assign"))||[];
+arr.push({user:user,file:f.name});
+localStorage.setItem("assign",JSON.stringify(arr));
+alert("Uploaded");
+}
+
+function loadAssign(){
+let a=JSON.parse(localStorage.getItem("assign"))||[];
+assignmentList.innerHTML=a.map(x=>x.user+" → "+x.file).join("<br>");
+}
+
+// USERS
+function loadUsers(){
+let users=JSON.parse(localStorage.getItem("users"))||[];
+userList.innerHTML=users.join("<br>");
+}
+
+// CAMERA
+async function startCamera(){
+try{
+stream = await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+video.srcObject = stream;
+}catch(e){
+alert("Allow camera permission!");
+}
+}
+
+function stopCamera(){
+if(stream){stream.getTracks().forEach(t=>t.stop());}
+}
+
+function capturePhoto(){
+canvas.width = video.videoWidth;
+canvas.height = video.videoHeight;
+canvas.getContext("2d").drawImage(video,0,0);
+photo.src = canvas.toDataURL("image/png");
+}
+
+// RECORDING
+function startRecording(){
+if(!stream) return alert("Start camera first");
+
+chunks=[];
+mediaRecorder = new MediaRecorder(stream);
+
+mediaRecorder.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
+
+mediaRecorder.start();
+}
+
+function stopRecording(){
+mediaRecorder.stop();
+
+mediaRecorder.onstop = ()=>{
+let blob = new Blob(chunks,{type:"video/webm"});
+let url = URL.createObjectURL(blob);
+
+downloadLink.href = url;
+downloadLink.download = "class_recording.webm";
+downloadLink.style.display="block";
+downloadLink.innerText="⬇ Download Recording";
+};
+}
+
+// CHAT
+function sendMsg(){
+let m=msg.value;
+if(!m) return;
+
+let c=JSON.parse(localStorage.getItem("chat"))||[];
+c.push({u:user,t:m,time:new Date().toLocaleTimeString()});
+localStorage.setItem("chat",JSON.stringify(c));
+
+msg.value="";
+loadChat();
+}
+
+function loadChat(){
+let c=JSON.parse(localStorage.getItem("chat"))||[];
+chatBox.innerHTML=c.map(x=>`<b>${x.u}</b> [${x.time}]: ${x.t}`).join("<br>");
+}
+
+// LIVE CLASS
+function joinRoom(){
+let r=document.getElementById("room").value;
+if(!r) return alert("Enter room");
+window.open("https://meet.jit.si/"+r);
+}
+
+// AUTO LOGIN
+if(localStorage.getItem("user")) show();
+</script>
+
+</body>
+</html>
